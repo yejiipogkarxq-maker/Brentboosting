@@ -1,0 +1,1286 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+// ─── STORAGE HELPERS ──────────────────────────────────────────────────────────
+const LS = {
+  get: (k, fallback = null) => {
+    try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+  },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+// ─── DEFAULT DATA ─────────────────────────────────────────────────────────────
+const DEFAULT_SERVICES = [
+  { id: "s1", platform: "Instagram", name: "Followers", category: "Growth", prices: { per100: 15, per500: 60, per1000: 100, flat: null }, rush: 30, vip: 90, active: true },
+  { id: "s2", platform: "Instagram", name: "Likes", category: "Engagement", prices: { per100: 8, per500: 35, per1000: 60, flat: null }, rush: 20, vip: 50, active: true },
+  { id: "s3", platform: "Instagram", name: "Views", category: "Engagement", prices: { per100: 5, per500: 20, per1000: 35, flat: null }, rush: 15, vip: 30, active: true },
+  { id: "s4", platform: "Instagram", name: "Story Views", category: "Engagement", prices: { per100: 6, per500: 25, per1000: 45, flat: null }, rush: 18, vip: 40, active: true },
+  { id: "s5", platform: "Instagram", name: "Comments", category: "Engagement", prices: { per100: 20, per500: 90, per1000: 160, flat: null }, rush: 40, vip: 140, active: true },
+  { id: "s6", platform: "TikTok", name: "Followers", category: "Growth", prices: { per100: 12, per500: 50, per1000: 85, flat: null }, rush: 25, vip: 75, active: true },
+  { id: "s7", platform: "TikTok", name: "Views", category: "Engagement", prices: { per100: 3, per500: 12, per1000: 20, flat: null }, rush: 10, vip: 18, active: true },
+  { id: "s8", platform: "TikTok", name: "Watch Hours", category: "Monetization", prices: { per100: 50, per500: 220, per1000: 400, flat: null }, rush: 80, vip: 350, active: true },
+  { id: "s9", platform: "Facebook", name: "Page Likes", category: "Growth", prices: { per100: 18, per500: 75, per1000: 130, flat: null }, rush: 35, vip: 110, active: true },
+  { id: "s10", platform: "YouTube", name: "Subscribers", category: "Growth", prices: { per100: 25, per500: 110, per1000: 190, flat: null }, rush: 50, vip: 170, active: true },
+];
+
+const DEFAULT_PACKAGES = [
+  { id: "p1", name: "Instagram Starter Pack", platform: "Instagram", services: [{ serviceId: "s1", qty: 500 }, { serviceId: "s2", qty: 1000 }], price: 110, description: "Perfect for new accounts" },
+  { id: "p2", name: "TikTok Viral Pack", platform: "TikTok", services: [{ serviceId: "s6", qty: 1000 }, { serviceId: "s7", qty: 10000 }], price: 200, description: "Explosive growth bundle" },
+  { id: "p3", name: "Facebook Boost Pack", platform: "Facebook", services: [{ serviceId: "s9", qty: 500 }], price: 75, description: "Business page accelerator" },
+  { id: "p4", name: "Platinum Growth Pack", platform: "Instagram", services: [{ serviceId: "s1", qty: 2000 }, { serviceId: "s2", qty: 5000 }, { serviceId: "s3", qty: 10000 }], price: 480, description: "Full-scale premium growth" },
+];
+
+const DEFAULT_THEME = { bg: "#faf9f7", card: "#ffffff", accent: "#6366f1", accent2: "#a78bfa", font: "DM Sans", radius: "20px", shadow: "0 4px 30px rgba(99,102,241,0.08)", blur: "12px" };
+const DEFAULT_BIZ = { name: "Brent Digital Co.", tagline: "Premium Social Boosting", currency: "₱", owner: "Albrtkmka", phone: "", email: "" };
+
+// ─── UTILS ────────────────────────────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2, 10);
+const fmt = (n, cur = "₱") => `${cur}${Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const today = () => new Date().toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" });
+const genReceiptNo = (orders) => {
+  const last = orders.length ? Math.max(...orders.map(o => parseInt(o.receiptNo?.split("-")[2] || "0"))) : 0;
+  return `BDC-2026-${String(last + 1).padStart(4, "0")}`;
+};
+
+// ─── ICONS ────────────────────────────────────────────────────────────────────
+const Icon = ({ d, size = 20, color = "currentColor", fill = "none", strokeWidth = 1.7 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />
+  </svg>
+);
+
+const Icons = {
+  home: "M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z M9 22V12h6v10",
+  order: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2",
+  customers: "M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2 M23 21v-2a4 4 0 00-3-3.87 M16 3.13a4 4 0 010 7.75 M9 7a4 4 0 100 8 4 4 0 000-8z",
+  workflow: "M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5",
+  payment: "M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z",
+  package: "M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z M7 7h.01",
+  pricing: "M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6",
+  receipt: "M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8",
+  theme: "M12 2.69l5.66 5.66a8 8 0 11-11.31 0z",
+  settings: "M12 15a3 3 0 100-6 3 3 0 000 6z M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z",
+  plus: "M12 5v14M5 12h14",
+  trash: "M3 6h18M8 6V4h8v2M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6",
+  edit: "M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7 M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z",
+  check: "M20 6L9 17l-5-5",
+  x: "M18 6L6 18M6 6l12 12",
+  search: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0",
+  star: "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
+  download: "M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4 M7 10l5 5 5-5 M12 15V3",
+  copy: "M20 9h-9a2 2 0 00-2 2v9a2 2 0 002 2h9a2 2 0 002-2v-9a2 2 0 00-2-2z M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1",
+  menu: "M3 12h18M3 6h18M3 18h18",
+  close: "M18 6L6 18M6 6l12 12",
+  chevronRight: "M9 18l6-6-6-6",
+  chevronDown: "M6 9l6 6 6-6",
+  upload: "M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4 M17 8l-5-5-5 5 M12 3v12",
+  instagram: "M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z",
+};
+
+const SvgIcon = ({ name, size = 20, color = "currentColor", strokeWidth = 1.7 }) => {
+  const paths = Icons[name] ? Icons[name].split(" M ").map((p, i) => i === 0 ? p : "M " + p) : [];
+  if (name === "instagram") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill={color} stroke="none">
+        <path d={Icons.instagram} />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      {paths.map((p, i) => <path key={i} d={p} />)}
+    </svg>
+  );
+};
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+export default function App() {
+  const [page, setPage] = useState("dashboard");
+  const [orders, setOrders] = useState(() => LS.get("bdc_orders", []));
+  const [customers, setCustomers] = useState(() => LS.get("bdc_customers", []));
+  const [services, setServices] = useState(() => LS.get("bdc_services", DEFAULT_SERVICES));
+  const [packages, setPackages] = useState(() => LS.get("bdc_packages", DEFAULT_PACKAGES));
+  const [theme, setTheme] = useState(() => LS.get("bdc_theme", DEFAULT_THEME));
+  const [biz, setBiz] = useState(() => LS.get("bdc_biz", DEFAULT_BIZ));
+  const [navOpen, setNavOpen] = useState(false);
+  const [editOrder, setEditOrder] = useState(null);
+  const [viewOrder, setViewOrder] = useState(null);
+
+  useEffect(() => { LS.set("bdc_orders", orders); }, [orders]);
+  useEffect(() => { LS.set("bdc_customers", customers); }, [customers]);
+  useEffect(() => { LS.set("bdc_services", services); }, [services]);
+  useEffect(() => { LS.set("bdc_packages", packages); }, [packages]);
+  useEffect(() => { LS.set("bdc_theme", theme); }, [theme]);
+  useEffect(() => { LS.set("bdc_biz", biz); }, [biz]);
+
+  const saveOrder = useCallback((order) => {
+    setOrders(prev => {
+      const exists = prev.find(o => o.id === order.id);
+      if (exists) return prev.map(o => o.id === order.id ? order : o);
+      const newOrder = { ...order, receiptNo: genReceiptNo(prev), createdAt: new Date().toISOString() };
+      // Save/update customer
+      setCustomers(cp => {
+        const existing = cp.find(c => c.name?.toLowerCase() === order.customerName?.toLowerCase());
+        if (existing) {
+          return cp.map(c => c.name?.toLowerCase() === order.customerName?.toLowerCase()
+            ? { ...c, totalSpent: (c.totalSpent || 0) + order.total, orderCount: (c.orderCount || 0) + 1, lastOrder: new Date().toISOString(), link: order.link || c.link }
+            : c);
+        }
+        return [...cp, { id: uid(), name: order.customerName, link: order.link, notes: "", vip: false, totalSpent: order.total, orderCount: 1, lastOrder: new Date().toISOString(), createdAt: new Date().toISOString() }];
+      });
+      return [...prev, newOrder];
+    });
+  }, []);
+
+  const css = {
+    "--bg": theme.bg,
+    "--card": theme.card,
+    "--accent": theme.accent,
+    "--accent2": theme.accent2,
+    "--radius": theme.radius,
+    "--shadow": theme.shadow,
+    "--font": theme.font,
+  };
+
+  const nav = [
+    { id: "dashboard", label: "Dashboard", icon: "home" },
+    { id: "new-order", label: "New Order", icon: "order" },
+    { id: "customers", label: "Customers", icon: "customers" },
+    { id: "workflow", label: "Workflow", icon: "workflow" },
+    { id: "payments", label: "Payments", icon: "payment" },
+    { id: "packages", label: "Packages", icon: "package" },
+    { id: "pricing", label: "Pricing", icon: "pricing" },
+    { id: "receipts", label: "Receipts", icon: "receipt" },
+    { id: "theme", label: "Theme", icon: "theme" },
+    { id: "config", label: "Config", icon: "settings" },
+  ];
+
+  const go = (p) => { setPage(p); setNavOpen(false); setEditOrder(null); setViewOrder(null); };
+
+  return (
+    <div style={{ ...css, fontFamily: `'${theme.font}', 'DM Sans', sans-serif`, background: "var(--bg)", minHeight: "100vh", maxWidth: "100vw", overflow: "hidden", position: "relative" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Cormorant+Garamond:wght@400;500;600;700&family=Syne:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        body { overflow-x: hidden; }
+        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: rgba(99,102,241,0.2); border-radius: 4px; }
+        input, textarea, select { font-family: inherit; outline: none; border: none; background: transparent; }
+        button { font-family: inherit; cursor: pointer; border: none; }
+        .page { animation: fadeIn 0.25s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        .hover-lift { transition: transform 0.18s ease, box-shadow 0.18s ease; }
+        .hover-lift:hover { transform: translateY(-2px); box-shadow: 0 8px 40px rgba(99,102,241,0.14) !important; }
+        .status-pending { background: #fef3c7; color: #92400e; }
+        .status-processing { background: #dbeafe; color: #1e40af; }
+        .status-completed { background: #d1fae5; color: #065f46; }
+        .status-cancelled { background: #fee2e2; color: #991b1b; }
+        .status-refunded { background: #ede9fe; color: #5b21b6; }
+        .status-failed { background: #fce7f3; color: #9d174d; }
+        .input-field { background: rgba(99,102,241,0.04); border: 1.5px solid rgba(99,102,241,0.1); border-radius: 14px; padding: 12px 16px; width: 100%; transition: border-color 0.2s; font-size: 14px; color: #1e1b4b; }
+        .input-field:focus { border-color: rgba(99,102,241,0.4); background: rgba(99,102,241,0.06); }
+        .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: white; border-radius: 14px; padding: 13px 24px; font-weight: 600; font-size: 14px; letter-spacing: 0.3px; transition: all 0.2s; box-shadow: 0 4px 16px rgba(99,102,241,0.28); }
+        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 22px rgba(99,102,241,0.36); }
+        .btn-ghost { background: rgba(99,102,241,0.07); color: var(--accent); border-radius: 14px; padding: 11px 20px; font-weight: 500; font-size: 13px; transition: all 0.2s; }
+        .btn-ghost:hover { background: rgba(99,102,241,0.12); }
+        .btn-danger { background: rgba(239,68,68,0.08); color: #dc2626; border-radius: 14px; padding: 11px 18px; font-weight: 500; font-size: 13px; transition: all 0.2s; }
+        .btn-danger:hover { background: rgba(239,68,68,0.14); }
+        .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid rgba(255,255,255,0.8); }
+        select.input-field option { background: white; color: #1e1b4b; }
+        .tag { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 30px; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
+        .shimmer { background: linear-gradient(90deg, rgba(99,102,241,0.04) 25%, rgba(99,102,241,0.08) 50%, rgba(99,102,241,0.04) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
+        @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+        .nav-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; transition: all 0.18s; cursor: pointer; }
+        .nav-item:hover { background: rgba(99,102,241,0.06); }
+        .nav-item.active { background: linear-gradient(135deg, rgba(99,102,241,0.12), rgba(167,139,250,0.1)); color: var(--accent); }
+      `}</style>
+
+      {/* TOP NAV */}
+      <header style={{ background: "rgba(255,255,255,0.85)", backdropFilter: `blur(${theme.blur})`, borderBottom: "1px solid rgba(99,102,241,0.08)", position: "fixed", top: 0, left: 0, right: 0, zIndex: 100, padding: "0 16px", height: 60, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${theme.accent}, ${theme.accent2})`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <span style={{ color: "white", fontWeight: 800, fontSize: 14, fontFamily: "Syne, sans-serif" }}>B</span>
+          </div>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13, fontFamily: "Syne, sans-serif", color: "#1e1b4b", lineHeight: 1.2 }}>{biz.name}</div>
+            <div style={{ fontSize: 10, color: "#a78bfa", fontWeight: 500, letterSpacing: "0.5px" }}>PRIVATE OWNER SYSTEM</div>
+          </div>
+        </div>
+        <button onClick={() => setNavOpen(v => !v)} style={{ background: "rgba(99,102,241,0.07)", border: "none", borderRadius: 10, padding: "8px 10px", cursor: "pointer", color: theme.accent }}>
+          <SvgIcon name={navOpen ? "close" : "menu"} size={18} color={theme.accent} />
+        </button>
+      </header>
+
+      {/* SLIDE DRAWER NAV */}
+      {navOpen && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setNavOpen(false)}>
+          <div style={{ position: "absolute", top: 60, right: 0, bottom: 0, width: 260, background: "rgba(255,255,255,0.97)", backdropFilter: `blur(20px)`, borderLeft: "1px solid rgba(99,102,241,0.08)", padding: "16px 12px", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+            <div style={{ marginBottom: 8, padding: "0 4px" }}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 8 }}>Navigation</div>
+            </div>
+            {nav.map(n => (
+              <div key={n.id} className={`nav-item ${page === n.id ? "active" : ""}`} onClick={() => go(n.id)} style={{ color: page === n.id ? theme.accent : "#374151", marginBottom: 2 }}>
+                <SvgIcon name={n.icon} size={17} color={page === n.id ? theme.accent : "#9ca3af"} />
+                <span style={{ fontSize: 14, fontWeight: page === n.id ? 600 : 400 }}>{n.label}</span>
+              </div>
+            ))}
+            <div style={{ marginTop: 24, padding: "16px", background: "rgba(99,102,241,0.04)", borderRadius: 14 }}>
+              <div style={{ fontSize: 10, color: "#a78bfa", fontWeight: 600, letterSpacing: "0.5px" }}>Owned by: {biz.owner}</div>
+              <div style={{ fontSize: 10, color: "#9ca3af", marginTop: 2 }}>© 2026 {biz.name}</div>
+              <div style={{ fontSize: 10, color: "#c4b5fd", marginTop: 1 }}>v3.0 Private Build</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PAGE CONTENT */}
+      <main style={{ paddingTop: 60, minHeight: "100vh" }}>
+        {page === "dashboard" && <Dashboard orders={orders} customers={customers} biz={biz} theme={theme} go={go} setViewOrder={setViewOrder} setPage={setPage} />}
+        {page === "new-order" && <NewOrder orders={orders} customers={customers} services={services} packages={packages} biz={biz} theme={theme} saveOrder={saveOrder} go={go} editOrder={editOrder} setOrders={setOrders} />}
+        {page === "customers" && <Customers customers={customers} orders={orders} biz={biz} theme={theme} setCustomers={setCustomers} go={go} setEditOrder={setEditOrder} services={services} saveOrder={saveOrder} />}
+        {page === "workflow" && <Workflow orders={orders} setOrders={setOrders} biz={biz} theme={theme} go={go} setViewOrder={setViewOrder} setPage={setPage} />}
+        {page === "payments" && <Payments orders={orders} setOrders={setOrders} biz={biz} theme={theme} />}
+        {page === "packages" && <Packages packages={packages} setPackages={setPackages} services={services} biz={biz} theme={theme} />}
+        {page === "pricing" && <Pricing services={services} setServices={setServices} biz={biz} theme={theme} />}
+        {page === "receipts" && <Receipts orders={orders} biz={biz} theme={theme} viewOrder={viewOrder} setViewOrder={setViewOrder} />}
+        {page === "theme" && <ThemeSettings theme={theme} setTheme={setTheme} biz={biz} />}
+        {page === "config" && <Config biz={biz} setBiz={setBiz} theme={theme} />}
+      </main>
+    </div>
+  );
+}
+
+// ─── STAT CARD ────────────────────────────────────────────────────────────────
+function StatCard({ label, value, sub, color, icon }) {
+  return (
+    <div className="card hover-lift" style={{ padding: "18px 16px", flex: 1, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+        <div style={{ width: 36, height: 36, borderRadius: 10, background: `${color}18`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <SvgIcon name={icon} size={16} color={color} />
+        </div>
+      </div>
+      <div style={{ fontSize: 22, fontWeight: 700, color: "#1e1b4b", lineHeight: 1 }}>{value}</div>
+      <div style={{ fontSize: 11, color: "#6b7280", marginTop: 4, fontWeight: 500 }}>{label}</div>
+      {sub && <div style={{ fontSize: 10, color: color, marginTop: 2, fontWeight: 600 }}>{sub}</div>}
+    </div>
+  );
+}
+
+// ─── DASHBOARD ────────────────────────────────────────────────────────────────
+function Dashboard({ orders, customers, biz, theme, go, setViewOrder, setPage }) {
+  const totalRevenue = orders.filter(o => o.paymentStatus === "paid").reduce((s, o) => s + (o.total || 0), 0);
+  const pending = orders.filter(o => o.status === "pending").length;
+  const processing = orders.filter(o => o.status === "processing").length;
+  const todayOrders = orders.filter(o => new Date(o.createdAt).toDateString() === new Date().toDateString());
+  const recent = [...orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5);
+  const vips = customers.filter(c => c.vip).length;
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto" }}>
+      {/* Header */}
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Welcome back</div>
+        <div style={{ fontSize: 26, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b", lineHeight: 1.2 }}>{biz.name}</div>
+        <div style={{ fontSize: 13, color: "#9ca3af", marginTop: 4 }}>{today()}</div>
+      </div>
+
+      {/* Stats */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
+        <StatCard label="Total Revenue" value={fmt(totalRevenue, biz.currency)} color="#6366f1" icon="pricing" />
+        <StatCard label="Total Orders" value={orders.length} sub={`${todayOrders.length} today`} color="#8b5cf6" icon="order" />
+        <StatCard label="Customers" value={customers.length} sub={`${vips} VIP`} color="#0ea5e9" icon="customers" />
+        <StatCard label="Active Orders" value={processing + pending} sub={`${pending} pending`} color="#f59e0b" icon="workflow" />
+      </div>
+
+      {/* Quick actions */}
+      <div className="card" style={{ padding: "16px", marginBottom: 20 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 14 }}>Quick Actions</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {[
+            { label: "New Order", icon: "plus", page: "new-order", color: theme.accent },
+            { label: "Workflow", icon: "workflow", page: "workflow", color: "#8b5cf6" },
+            { label: "Receipts", icon: "receipt", page: "receipts", color: "#0ea5e9" },
+            { label: "Payments", icon: "payment", page: "payments", color: "#10b981" },
+          ].map(a => (
+            <button key={a.page} onClick={() => go(a.page)} className="btn-ghost" style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-start", width: "100%" }}>
+              <SvgIcon name={a.icon} size={16} color={a.color} />
+              <span style={{ color: "#374151" }}>{a.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Recent Orders */}
+      <div className="card" style={{ padding: "16px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase" }}>Recent Orders</div>
+          <button onClick={() => go("workflow")} className="btn-ghost" style={{ padding: "6px 12px", fontSize: 12 }}>View All</button>
+        </div>
+        {recent.length === 0 && <div style={{ textAlign: "center", padding: "20px 0", color: "#9ca3af", fontSize: 13 }}>No orders yet. Create your first order!</div>}
+        {recent.map(o => (
+          <div key={o.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid rgba(99,102,241,0.06)" }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "#1e1b4b" }}>{o.customerName}</div>
+              <div style={{ fontSize: 11, color: "#9ca3af" }}>{o.receiptNo} · {o.platform}</div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: theme.accent }}>{fmt(o.total, biz.currency)}</div>
+              <span className={`tag status-${o.status}`} style={{ fontSize: 9, padding: "2px 8px", borderRadius: 20 }}>{o.status}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ textAlign: "center", marginTop: 24, fontSize: 10, color: "#d1d5db" }}>
+        Owned by: {biz.owner} · © 2026 {biz.name} · v3.0 Private Build
+      </div>
+    </div>
+  );
+}
+
+// ─── NEW ORDER ────────────────────────────────────────────────────────────────
+function NewOrder({ orders, customers, services, packages, biz, theme, saveOrder, go, editOrder, setOrders }) {
+  const platforms = [...new Set(services.filter(s => s.active).map(s => s.platform))];
+  const [form, setForm] = useState({
+    id: uid(), customerName: "", link: "", platform: platforms[0] || "", serviceId: "", qty: 1000,
+    priceType: "per1000", customPrice: "", discount: 0, discountType: "fixed", rush: false, vip: false,
+    notes: "", paymentMethod: "GCash", paymentStatus: "unpaid", status: "pending",
+    manualTotal: "", proofUrl: "",
+  });
+  const [receipt, setReceipt] = useState(null);
+  const [saved, setSaved] = useState(false);
+  const [customerSuggestions, setCustomerSuggestions] = useState([]);
+
+  useEffect(() => {
+    if (editOrder) setForm({ ...editOrder });
+  }, [editOrder]);
+
+  const platformServices = services.filter(s => s.active && s.platform === form.platform);
+  const selectedService = services.find(s => s.id === form.serviceId);
+
+  const unitPrice = () => {
+    if (form.customPrice) return parseFloat(form.customPrice) || 0;
+    if (!selectedService) return 0;
+    const p = selectedService.prices;
+    if (form.priceType === "per100") return (p.per100 || 0) * (form.qty / 100);
+    if (form.priceType === "per500") return (p.per500 || 0) * (form.qty / 500);
+    if (form.priceType === "per1000") return (p.per1000 || 0) * (form.qty / 1000);
+    if (form.priceType === "flat") return p.flat || 0;
+    return 0;
+  };
+
+  const subtotal = () => {
+    if (form.rush && selectedService) return unitPrice() + (selectedService.rush || 0);
+    if (form.vip && selectedService) return selectedService.vip || unitPrice();
+    return unitPrice();
+  };
+
+  const discountAmt = () => {
+    const sub = subtotal();
+    if (form.discountType === "percent") return sub * (parseFloat(form.discount) / 100);
+    return parseFloat(form.discount) || 0;
+  };
+
+  const total = () => {
+    if (form.manualTotal) return parseFloat(form.manualTotal) || 0;
+    return Math.max(0, subtotal() - discountAmt());
+  };
+
+  useEffect(() => {
+    if (!form.serviceId && platformServices.length > 0) {
+      setForm(f => ({ ...f, serviceId: platformServices[0].id }));
+    }
+  }, [form.platform]);
+
+  const handleCustomerInput = (val) => {
+    setForm(f => ({ ...f, customerName: val }));
+    if (val.length > 1) {
+      const matches = customers.filter(c => c.name?.toLowerCase().includes(val.toLowerCase()));
+      setCustomerSuggestions(matches.slice(0, 4));
+    } else {
+      setCustomerSuggestions([]);
+    }
+  };
+
+  const selectCustomer = (c) => {
+    setForm(f => ({ ...f, customerName: c.name, link: c.link || f.link }));
+    setCustomerSuggestions([]);
+  };
+
+  const handleSubmit = () => {
+    if (!form.customerName || !form.platform || !form.serviceId) return;
+    const order = { ...form, total: total(), subtotal: subtotal(), discount: discountAmt(), service: selectedService?.name, id: form.id || uid() };
+    saveOrder(order);
+    setReceipt(order);
+    setSaved(true);
+  };
+
+  const applyPackage = (pkg) => {
+    if (pkg.services.length > 0) {
+      const first = pkg.services[0];
+      const svc = services.find(s => s.id === first.serviceId);
+      setForm(f => ({ ...f, platform: pkg.platform, serviceId: first.serviceId, qty: first.qty, manualTotal: pkg.price.toString(), notes: `Package: ${pkg.name}` }));
+    }
+  };
+
+  if (saved && receipt) {
+    return (
+      <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto" }}>
+        <div style={{ textAlign: "center", marginBottom: 20 }}>
+          <div style={{ width: 56, height: 56, borderRadius: 18, background: "linear-gradient(135deg, #d1fae5, #a7f3d0)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}>
+            <SvgIcon name="check" size={24} color="#065f46" />
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Order Saved!</div>
+          <div style={{ fontSize: 13, color: "#9ca3af" }}>{receipt.receiptNo}</div>
+        </div>
+        <ReceiptCard order={receipt} biz={biz} theme={theme} />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16 }}>
+          <button onClick={() => { setSaved(false); setForm({ id: uid(), customerName: "", link: "", platform: platforms[0] || "", serviceId: "", qty: 1000, priceType: "per1000", customPrice: "", discount: 0, discountType: "fixed", rush: false, vip: false, notes: "", paymentMethod: "GCash", paymentStatus: "unpaid", status: "pending", manualTotal: "", proofUrl: "" }); }} className="btn-ghost" style={{ width: "100%" }}>New Order</button>
+          <button onClick={() => go("receipts")} className="btn-primary" style={{ width: "100%" }}>View Receipts</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Create</div>
+        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>New Order</div>
+      </div>
+
+      {/* Quick Packages */}
+      {packages.length > 0 && (
+        <div className="card" style={{ padding: "14px 16px", marginBottom: 16 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 10 }}>Quick Packages</div>
+          <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
+            {packages.map(p => (
+              <button key={p.id} onClick={() => applyPackage(p)} style={{ flexShrink: 0, background: `linear-gradient(135deg, ${theme.accent}12, ${theme.accent2}10)`, border: `1.5px solid ${theme.accent}20`, borderRadius: 12, padding: "8px 14px", fontSize: 12, fontWeight: 600, color: theme.accent, cursor: "pointer", whiteSpace: "nowrap" }}>
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Customer */}
+      <div className="card" style={{ padding: "16px", marginBottom: 12 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Customer</div>
+        <div style={{ position: "relative", marginBottom: 10 }}>
+          <input className="input-field" placeholder="Customer name" value={form.customerName} onChange={e => handleCustomerInput(e.target.value)} />
+          {customerSuggestions.length > 0 && (
+            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "white", border: "1.5px solid rgba(99,102,241,0.15)", borderRadius: 12, zIndex: 50, boxShadow: "0 8px 24px rgba(0,0,0,0.08)", overflow: "hidden" }}>
+              {customerSuggestions.map(c => (
+                <div key={c.id} onClick={() => selectCustomer(c)} style={{ padding: "10px 14px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(99,102,241,0.06)" }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "#1e1b4b" }}>{c.name}</div>
+                    <div style={{ fontSize: 11, color: "#9ca3af" }}>{c.orderCount} orders · {fmt(c.totalSpent, biz.currency)}</div>
+                  </div>
+                  {c.vip && <span className="tag" style={{ background: "#fef3c7", color: "#92400e" }}>VIP</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <input className="input-field" placeholder="Profile link (optional)" value={form.link} onChange={e => setForm(f => ({ ...f, link: e.target.value }))} />
+      </div>
+
+      {/* Platform & Service */}
+      <div className="card" style={{ padding: "16px", marginBottom: 12 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Service Details</div>
+        <div style={{ marginBottom: 10 }}>
+          <label style={{ fontSize: 11, color: "#9ca3af", marginBottom: 6, display: "block" }}>Platform</label>
+          <select className="input-field" value={form.platform} onChange={e => setForm(f => ({ ...f, platform: e.target.value, serviceId: "" }))}>
+            {platforms.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+        <div style={{ marginBottom: 10 }}>
+          <label style={{ fontSize: 11, color: "#9ca3af", marginBottom: 6, display: "block" }}>Service</label>
+          <select className="input-field" value={form.serviceId} onChange={e => setForm(f => ({ ...f, serviceId: e.target.value }))}>
+            <option value="">Select service...</option>
+            {platformServices.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label style={{ fontSize: 11, color: "#9ca3af", marginBottom: 6, display: "block" }}>Quantity</label>
+          <input className="input-field" type="number" value={form.qty} onChange={e => setForm(f => ({ ...f, qty: parseInt(e.target.value) || 0 }))} />
+        </div>
+      </div>
+
+      {/* Pricing */}
+      <div className="card" style={{ padding: "16px", marginBottom: 12 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Pricing</div>
+        <div style={{ marginBottom: 10 }}>
+          <label style={{ fontSize: 11, color: "#9ca3af", marginBottom: 6, display: "block" }}>Price Type</label>
+          <select className="input-field" value={form.priceType} onChange={e => setForm(f => ({ ...f, priceType: e.target.value, customPrice: "" }))}>
+            <option value="per100">Per 100</option>
+            <option value="per500">Per 500</option>
+            <option value="per1000">Per 1,000</option>
+            <option value="flat">Flat Package</option>
+            <option value="custom">Custom Price</option>
+          </select>
+        </div>
+        {form.priceType === "custom" && (
+          <div style={{ marginBottom: 10 }}>
+            <input className="input-field" type="number" placeholder="Enter custom price" value={form.customPrice} onChange={e => setForm(f => ({ ...f, customPrice: e.target.value }))} />
+          </div>
+        )}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
+          <button onClick={() => setForm(f => ({ ...f, rush: !f.rush }))} style={{ background: form.rush ? "#fef3c7" : "rgba(99,102,241,0.06)", color: form.rush ? "#92400e" : "#6b7280", border: "none", borderRadius: 12, padding: "10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>⚡ Rush +{fmt(selectedService?.rush || 0, biz.currency)}</button>
+          <button onClick={() => setForm(f => ({ ...f, vip: !f.vip }))} style={{ background: form.vip ? "#fef3c7" : "rgba(99,102,241,0.06)", color: form.vip ? "#92400e" : "#6b7280", border: "none", borderRadius: 12, padding: "10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>⭐ VIP Rate</button>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <select className="input-field" value={form.discountType} onChange={e => setForm(f => ({ ...f, discountType: e.target.value }))}>
+            <option value="fixed">Fixed Discount</option>
+            <option value="percent">% Discount</option>
+          </select>
+          <input className="input-field" type="number" placeholder="Discount" value={form.discount} onChange={e => setForm(f => ({ ...f, discount: e.target.value }))} />
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <input className="input-field" type="number" placeholder="Manual total override (optional)" value={form.manualTotal} onChange={e => setForm(f => ({ ...f, manualTotal: e.target.value }))} />
+        </div>
+
+        {/* Live price preview */}
+        <div style={{ marginTop: 14, background: "rgba(99,102,241,0.04)", borderRadius: 12, padding: "12px 14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#9ca3af", marginBottom: 4 }}>
+            <span>Subtotal</span><span>{fmt(subtotal(), biz.currency)}</span>
+          </div>
+          {(discountAmt() > 0) && <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#dc2626", marginBottom: 4 }}>
+            <span>Discount</span><span>-{fmt(discountAmt(), biz.currency)}</span>
+          </div>}
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, fontWeight: 700, color: "#1e1b4b", borderTop: "1px solid rgba(99,102,241,0.08)", paddingTop: 8, marginTop: 4 }}>
+            <span>Total</span><span style={{ color: theme.accent }}>{fmt(total(), biz.currency)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Payment */}
+      <div className="card" style={{ padding: "16px", marginBottom: 12 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Payment</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <select className="input-field" value={form.paymentMethod} onChange={e => setForm(f => ({ ...f, paymentMethod: e.target.value }))}>
+            <option>GCash</option>
+            <option>Maya</option>
+            <option>Bank Transfer</option>
+            <option>Cash</option>
+          </select>
+          <select className="input-field" value={form.paymentStatus} onChange={e => setForm(f => ({ ...f, paymentStatus: e.target.value }))}>
+            <option value="unpaid">Unpaid</option>
+            <option value="partial">Partial</option>
+            <option value="paid">Paid</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Status & Notes */}
+      <div className="card" style={{ padding: "16px", marginBottom: 20 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Order Details</div>
+        <select className="input-field" value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))} style={{ marginBottom: 10 }}>
+          <option value="pending">Pending</option>
+          <option value="processing">Processing</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="refunded">Refunded</option>
+          <option value="failed">Failed</option>
+        </select>
+        <textarea className="input-field" placeholder="Notes (optional)" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} rows={3} style={{ resize: "none" }} />
+      </div>
+
+      <button onClick={handleSubmit} className="btn-primary" style={{ width: "100%", padding: 16, fontSize: 15, borderRadius: 16 }}>
+        {editOrder ? "Update Order" : "Create Order & Generate Receipt"}
+      </button>
+    </div>
+  );
+}
+
+// ─── RECEIPT CARD (IG-STYLE) ──────────────────────────────────────────────────
+function ReceiptCard({ order, biz, theme, compact = false }) {
+  const statusColors = { pending: "#f59e0b", processing: "#3b82f6", completed: "#10b981", cancelled: "#ef4444", refunded: "#8b5cf6", failed: "#f43f5e" };
+  const sc = statusColors[order.status] || "#6366f1";
+  const payColors = { paid: "#10b981", unpaid: "#ef4444", partial: "#f59e0b" };
+  const pc = payColors[order.paymentStatus] || "#9ca3af";
+
+  return (
+    <div id={`receipt-${order.id}`} style={{ background: "white", borderRadius: 20, overflow: "hidden", boxShadow: "0 8px 40px rgba(99,102,241,0.12)", border: "1px solid rgba(99,102,241,0.08)", maxWidth: compact ? "100%" : 340, margin: "0 auto" }}>
+      {/* Header */}
+      <div style={{ background: `linear-gradient(135deg, ${theme.accent}15, ${theme.accent2}10)`, padding: compact ? "16px 18px" : "22px 24px", textAlign: "center", borderBottom: "1px solid rgba(99,102,241,0.06)" }}>
+        <div style={{ width: 44, height: 44, borderRadius: 14, background: `linear-gradient(135deg, ${theme.accent}, ${theme.accent2})`, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
+          <span style={{ color: "white", fontWeight: 800, fontSize: 18, fontFamily: "Syne, sans-serif" }}>B</span>
+        </div>
+        <div style={{ fontFamily: "Syne, sans-serif", fontWeight: 800, fontSize: compact ? 14 : 16, color: "#1e1b4b" }}>{biz.name}</div>
+        <div style={{ fontSize: 10, color: "#a78bfa", letterSpacing: "1.5px", textTransform: "uppercase", fontWeight: 600, marginTop: 2 }}>{biz.tagline}</div>
+      </div>
+
+      {/* Receipt ID */}
+      <div style={{ background: `${theme.accent}08`, padding: "8px 20px", textAlign: "center", borderBottom: "1px solid rgba(99,102,241,0.06)" }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: theme.accent, letterSpacing: "1.5px" }}>{order.receiptNo}</div>
+      </div>
+
+      {/* Body */}
+      <div style={{ padding: compact ? "14px 18px" : "18px 22px" }}>
+        <Row label="Customer" value={order.customerName} bold />
+        <Row label="Platform" value={order.platform} />
+        <Row label="Service" value={order.service || order.serviceId} />
+        <Row label="Quantity" value={Number(order.qty || 0).toLocaleString()} />
+        <div style={{ borderTop: "1px dashed rgba(99,102,241,0.12)", margin: "10px 0" }} />
+        {order.discount > 0 && <Row label="Discount" value={`-${fmt(order.discount, biz.currency)}`} color="#dc2626" />}
+        <Row label="Total" value={fmt(order.total, biz.currency)} bold large color={theme.accent} />
+        <div style={{ borderTop: "1px dashed rgba(99,102,241,0.12)", margin: "10px 0" }} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+          <span style={{ fontSize: 11, color: "#9ca3af" }}>Payment</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: pc, background: `${pc}15`, padding: "3px 10px", borderRadius: 20, textTransform: "uppercase", letterSpacing: "0.5px" }}>{order.paymentStatus} · {order.paymentMethod}</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+          <span style={{ fontSize: 11, color: "#9ca3af" }}>Status</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: sc, background: `${sc}15`, padding: "3px 10px", borderRadius: 20, textTransform: "uppercase", letterSpacing: "0.5px" }}>{order.status}</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}>
+          <span style={{ fontSize: 11, color: "#9ca3af" }}>Date</span>
+          <span style={{ fontSize: 11, color: "#374151" }}>{order.createdAt ? new Date(order.createdAt).toLocaleDateString("en-PH") : today()}</span>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div style={{ background: "rgba(99,102,241,0.03)", borderTop: "1px solid rgba(99,102,241,0.06)", padding: "10px 20px", textAlign: "center" }}>
+        <div style={{ fontSize: 9, color: "#c4b5fd", letterSpacing: "0.5px" }}>© 2026 {biz.name} · Owned by: {biz.owner}</div>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value, bold, large, color }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+      <span style={{ fontSize: 11, color: "#9ca3af" }}>{label}</span>
+      <span style={{ fontSize: large ? 15 : 12, fontWeight: bold ? 700 : 500, color: color || "#1e1b4b" }}>{value}</span>
+    </div>
+  );
+}
+
+// ─── CUSTOMERS ────────────────────────────────────────────────────────────────
+function Customers({ customers, orders, biz, theme, setCustomers, go, setEditOrder, services, saveOrder }) {
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState(null);
+  const [editNotes, setEditNotes] = useState(false);
+  const [noteVal, setNoteVal] = useState("");
+
+  const filtered = customers.filter(c => !search || c.name?.toLowerCase().includes(search.toLowerCase()) || c.link?.toLowerCase().includes(search.toLowerCase()));
+  const customerOrders = selected ? orders.filter(o => o.customerName?.toLowerCase() === selected.name?.toLowerCase()) : [];
+
+  const toggleVip = (c) => setCustomers(prev => prev.map(x => x.id === c.id ? { ...x, vip: !x.vip } : x));
+  const saveNote = (c) => { setCustomers(prev => prev.map(x => x.id === c.id ? { ...x, notes: noteVal } : x)); setEditNotes(false); };
+  const deleteCustomer = (id) => { setCustomers(prev => prev.filter(c => c.id !== id)); setSelected(null); };
+
+  if (selected) {
+    return (
+      <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+        <button onClick={() => setSelected(null)} className="btn-ghost" style={{ marginBottom: 16, display: "flex", alignItems: "center", gap: 6 }}>
+          <SvgIcon name="chevronRight" size={14} color={theme.accent} strokeWidth={2.5} /> Back
+        </button>
+        <div className="card" style={{ padding: "20px", marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 16 }}>
+            <div style={{ width: 52, height: 52, borderRadius: 16, background: `linear-gradient(135deg, ${theme.accent}20, ${theme.accent2}20)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 700, color: theme.accent, flexShrink: 0 }}>
+              {selected.name?.[0]?.toUpperCase()}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ fontSize: 17, fontWeight: 700, color: "#1e1b4b" }}>{selected.name}</div>
+                {selected.vip && <span className="tag" style={{ background: "#fef3c7", color: "#92400e" }}>⭐ VIP</span>}
+              </div>
+              <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>{selected.link || "No link"}</div>
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+            <div style={{ textAlign: "center", background: "rgba(99,102,241,0.04)", borderRadius: 12, padding: "10px 4px" }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: theme.accent }}>{customerOrders.length}</div>
+              <div style={{ fontSize: 10, color: "#9ca3af" }}>Orders</div>
+            </div>
+            <div style={{ textAlign: "center", background: "rgba(99,102,241,0.04)", borderRadius: 12, padding: "10px 4px" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: theme.accent }}>{fmt(selected.totalSpent, biz.currency)}</div>
+              <div style={{ fontSize: 10, color: "#9ca3af" }}>Spent</div>
+            </div>
+            <div style={{ textAlign: "center", background: "rgba(99,102,241,0.04)", borderRadius: 12, padding: "10px 4px" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: selected.vip ? "#f59e0b" : "#9ca3af" }}>{selected.vip ? "VIP" : "Regular"}</div>
+              <div style={{ fontSize: 10, color: "#9ca3af" }}>Tier</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            <button onClick={() => toggleVip(selected)} className="btn-ghost" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+              <SvgIcon name="star" size={14} color={selected.vip ? "#f59e0b" : theme.accent} />{selected.vip ? "Remove VIP" : "Set VIP"}
+            </button>
+            <button onClick={() => deleteCustomer(selected.id)} className="btn-danger" style={{ flex: 1 }}>Delete</button>
+          </div>
+        </div>
+        {/* Notes */}
+        <div className="card" style={{ padding: "16px", marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase" }}>Notes</div>
+            <button onClick={() => { setEditNotes(true); setNoteVal(selected.notes || ""); }} className="btn-ghost" style={{ padding: "6px 12px", fontSize: 12 }}>Edit</button>
+          </div>
+          {editNotes ? (
+            <div>
+              <textarea className="input-field" value={noteVal} onChange={e => setNoteVal(e.target.value)} rows={3} style={{ resize: "none", marginBottom: 8 }} />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button onClick={() => saveNote(selected)} className="btn-primary" style={{ flex: 1 }}>Save</button>
+                <button onClick={() => setEditNotes(false)} className="btn-ghost" style={{ flex: 1 }}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: 13, color: selected.notes ? "#374151" : "#d1d5db" }}>{selected.notes || "No notes yet"}</div>
+          )}
+        </div>
+        {/* Order History */}
+        <div className="card" style={{ padding: "16px" }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 14 }}>Order History</div>
+          {customerOrders.length === 0 && <div style={{ textAlign: "center", padding: "12px 0", color: "#9ca3af", fontSize: 13 }}>No orders yet</div>}
+          {[...customerOrders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map(o => (
+            <div key={o.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid rgba(99,102,241,0.06)" }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#1e1b4b" }}>{o.receiptNo}</div>
+                <div style={{ fontSize: 11, color: "#9ca3af" }}>{o.platform} · {o.service}</div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: theme.accent }}>{fmt(o.total, biz.currency)}</div>
+                <span className={`tag status-${o.status}`} style={{ fontSize: 9 }}>{o.status}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Database</div>
+        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Customers</div>
+      </div>
+      <div style={{ position: "relative", marginBottom: 16 }}>
+        <SvgIcon name="search" size={16} color="#9ca3af" />
+        <input className="input-field" placeholder="Search by name or link..." value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 36, marginTop: 0 }} />
+        <div style={{ position: "absolute", top: "50%", left: 12, transform: "translateY(-50%)", pointerEvents: "none" }}>
+          <SvgIcon name="search" size={15} color="#9ca3af" />
+        </div>
+      </div>
+      {filtered.length === 0 && <div className="card" style={{ padding: 24, textAlign: "center", color: "#9ca3af", fontSize: 13 }}>No customers found</div>}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {filtered.map(c => (
+          <div key={c.id} className="card hover-lift" onClick={() => setSelected(c)} style={{ padding: "14px 16px", cursor: "pointer", display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ width: 42, height: 42, borderRadius: 13, background: `linear-gradient(135deg, ${theme.accent}20, ${theme.accent2}20)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: 700, color: theme.accent, flexShrink: 0 }}>
+              {c.name?.[0]?.toUpperCase()}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 14, fontWeight: 600, color: "#1e1b4b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
+                {c.vip && <span style={{ fontSize: 10 }}>⭐</span>}
+              </div>
+              <div style={{ fontSize: 11, color: "#9ca3af" }}>{c.orderCount || 0} orders · {fmt(c.totalSpent || 0, biz.currency)}</div>
+            </div>
+            <SvgIcon name="chevronRight" size={16} color="#d1d5db" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── WORKFLOW ─────────────────────────────────────────────────────────────────
+function Workflow({ orders, setOrders, biz, theme, go, setViewOrder, setPage }) {
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const statuses = ["all", "pending", "processing", "completed", "cancelled", "refunded", "failed"];
+
+  const filtered = orders.filter(o => {
+    if (filter !== "all" && o.status !== filter) return false;
+    if (search && !o.customerName?.toLowerCase().includes(search.toLowerCase()) && !o.receiptNo?.includes(search)) return false;
+    return true;
+  }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  const updateStatus = (id, status) => setOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
+
+  const counts = {};
+  statuses.forEach(s => counts[s] = s === "all" ? orders.length : orders.filter(o => o.status === s).length);
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Manage</div>
+        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Order Workflow</div>
+      </div>
+      <div style={{ position: "relative", marginBottom: 14 }}>
+        <input className="input-field" placeholder="Search orders..." value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 36 }} />
+        <div style={{ position: "absolute", top: "50%", left: 12, transform: "translateY(-50%)" }}>
+          <SvgIcon name="search" size={15} color="#9ca3af" />
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 16, paddingBottom: 4 }}>
+        {statuses.map(s => (
+          <button key={s} onClick={() => setFilter(s)} style={{ flexShrink: 0, background: filter === s ? `linear-gradient(135deg, ${theme.accent}, ${theme.accent2})` : "rgba(99,102,241,0.06)", color: filter === s ? "white" : "#6b7280", border: "none", borderRadius: 20, padding: "6px 14px", fontSize: 11, fontWeight: 600, cursor: "pointer", textTransform: "capitalize" }}>
+            {s} {counts[s] ? <span style={{ opacity: 0.7 }}>·{counts[s]}</span> : ""}
+          </button>
+        ))}
+      </div>
+      {filtered.length === 0 && <div className="card" style={{ padding: 24, textAlign: "center", color: "#9ca3af", fontSize: 13 }}>No orders found</div>}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {filtered.map(o => (
+          <div key={o.id} className="card" style={{ padding: "14px 16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#1e1b4b" }}>{o.customerName}</div>
+                <div style={{ fontSize: 11, color: "#9ca3af" }}>{o.receiptNo} · {o.platform} · {o.service}</div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: theme.accent }}>{fmt(o.total, biz.currency)}</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {["pending", "processing", "completed", "cancelled"].map(s => (
+                <button key={s} onClick={() => updateStatus(o.id, s)} style={{ background: o.status === s ? (s === "completed" ? "#d1fae5" : s === "processing" ? "#dbeafe" : s === "cancelled" ? "#fee2e2" : "#fef3c7") : "rgba(0,0,0,0.04)", color: o.status === s ? (s === "completed" ? "#065f46" : s === "processing" ? "#1e40af" : s === "cancelled" ? "#991b1b" : "#92400e") : "#9ca3af", border: "none", borderRadius: 20, padding: "5px 10px", fontSize: 10, fontWeight: 600, cursor: "pointer", textTransform: "capitalize", flexShrink: 0 }}>
+                  {s}
+                </button>
+              ))}
+              <button onClick={() => { setViewOrder(o); setPage("receipts"); }} className="btn-ghost" style={{ marginLeft: "auto", padding: "5px 12px", fontSize: 11 }}>Receipt</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── PAYMENTS ────────────────────────────────────────────────────────────────
+function Payments({ orders, setOrders, biz, theme }) {
+  const [filter, setFilter] = useState("all");
+  const totalPaid = orders.filter(o => o.paymentStatus === "paid").reduce((s, o) => s + (o.total || 0), 0);
+  const totalUnpaid = orders.filter(o => o.paymentStatus === "unpaid").reduce((s, o) => s + (o.total || 0), 0);
+  const totalPartial = orders.filter(o => o.paymentStatus === "partial").reduce((s, o) => s + (o.total || 0), 0);
+
+  const filtered = orders.filter(o => filter === "all" || o.paymentStatus === filter)
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  const updatePayment = (id, status) => setOrders(prev => prev.map(o => o.id === id ? { ...o, paymentStatus: status } : o));
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Track</div>
+        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Payments</div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 20 }}>
+        {[
+          { label: "Paid", val: totalPaid, color: "#10b981", bg: "#d1fae5" },
+          { label: "Unpaid", val: totalUnpaid, color: "#ef4444", bg: "#fee2e2" },
+          { label: "Partial", val: totalPartial, color: "#f59e0b", bg: "#fef3c7" },
+        ].map(s => (
+          <div key={s.label} style={{ background: s.bg, borderRadius: 14, padding: "12px 10px", textAlign: "center" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: s.color }}>{fmt(s.val, biz.currency)}</div>
+            <div style={{ fontSize: 10, color: s.color, opacity: 0.7, marginTop: 2 }}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
+        {["all", "unpaid", "partial", "paid"].map(f => (
+          <button key={f} onClick={() => setFilter(f)} style={{ flex: 1, background: filter === f ? `linear-gradient(135deg, ${theme.accent}, ${theme.accent2})` : "rgba(99,102,241,0.06)", color: filter === f ? "white" : "#6b7280", border: "none", borderRadius: 20, padding: "7px 0", fontSize: 11, fontWeight: 600, cursor: "pointer", textTransform: "capitalize" }}>{f}</button>
+        ))}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {filtered.map(o => (
+          <div key={o.id} className="card" style={{ padding: "14px 16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#1e1b4b" }}>{o.customerName}</div>
+                <div style={{ fontSize: 11, color: "#9ca3af" }}>{o.receiptNo} · {o.paymentMethod}</div>
+              </div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: theme.accent }}>{fmt(o.total, biz.currency)}</div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {["unpaid", "partial", "paid"].map(s => (
+                <button key={s} onClick={() => updatePayment(o.id, s)} style={{ flex: 1, background: o.paymentStatus === s ? (s === "paid" ? "#d1fae5" : s === "partial" ? "#fef3c7" : "#fee2e2") : "rgba(0,0,0,0.04)", color: o.paymentStatus === s ? (s === "paid" ? "#065f46" : s === "partial" ? "#92400e" : "#991b1b") : "#9ca3af", border: "none", borderRadius: 20, padding: "6px 0", fontSize: 10, fontWeight: 600, cursor: "pointer", textTransform: "capitalize" }}>{s}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── PACKAGES ────────────────────────────────────────────────────────────────
+function Packages({ packages, setPackages, services, biz, theme }) {
+  const [showForm, setShowForm] = useState(false);
+  const [editPkg, setEditPkg] = useState(null);
+  const [form, setForm] = useState({ id: uid(), name: "", platform: "", description: "", price: "" });
+
+  const platforms = [...new Set(services.map(s => s.platform))];
+
+  const save = () => {
+    if (!form.name) return;
+    const pkg = { ...form, id: editPkg ? form.id : uid(), services: form.services || [] };
+    setPackages(prev => editPkg ? prev.map(p => p.id === editPkg.id ? pkg : p) : [...prev, pkg]);
+    setShowForm(false); setEditPkg(null); setForm({ id: uid(), name: "", platform: "", description: "", price: "" });
+  };
+  const del = (id) => setPackages(prev => prev.filter(p => p.id !== id));
+  const duplicate = (pkg) => setPackages(prev => [...prev, { ...pkg, id: uid(), name: `${pkg.name} (Copy)` }]);
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+        <div>
+          <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Builder</div>
+          <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Packages</div>
+        </div>
+        <button onClick={() => { setShowForm(true); setEditPkg(null); }} className="btn-primary" style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 16px" }}>
+          <SvgIcon name="plus" size={16} color="white" />New
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="card" style={{ padding: "16px", marginBottom: 16 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>{editPkg ? "Edit" : "New"} Package</div>
+          <input className="input-field" placeholder="Package name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} style={{ marginBottom: 8 }} />
+          <select className="input-field" value={form.platform} onChange={e => setForm(f => ({ ...f, platform: e.target.value }))} style={{ marginBottom: 8 }}>
+            <option value="">Select platform...</option>
+            {platforms.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <input className="input-field" placeholder="Description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} style={{ marginBottom: 8 }} />
+          <input className="input-field" type="number" placeholder="Package price" value={form.price} onChange={e => setForm(f => ({ ...f, price: e.target.value }))} style={{ marginBottom: 12 }} />
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={save} className="btn-primary" style={{ flex: 1 }}>Save Package</button>
+            <button onClick={() => setShowForm(false)} className="btn-ghost" style={{ flex: 1 }}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {packages.map(p => (
+          <div key={p.id} className="card hover-lift" style={{ padding: "16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#1e1b4b" }}>{p.name}</div>
+                <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>{p.platform} · {p.description}</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: theme.accent, marginTop: 6 }}>{fmt(p.price, biz.currency)}</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button onClick={() => { setEditPkg(p); setForm({ ...p }); setShowForm(true); }} className="btn-ghost" style={{ flex: 1, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <SvgIcon name="edit" size={13} color={theme.accent} />Edit
+              </button>
+              <button onClick={() => duplicate(p)} className="btn-ghost" style={{ flex: 1, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <SvgIcon name="copy" size={13} color={theme.accent} />Duplicate
+              </button>
+              <button onClick={() => del(p.id)} className="btn-danger" style={{ flex: 1, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <SvgIcon name="trash" size={13} color="#dc2626" />Delete
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── PRICING ────────────────────────────────────────────────────────────────
+function Pricing({ services, setServices, biz, theme }) {
+  const [editId, setEditId] = useState(null);
+  const [showNew, setShowNew] = useState(false);
+  const [newSvc, setNewSvc] = useState({ id: uid(), platform: "", name: "", category: "Growth", prices: { per100: 0, per500: 0, per1000: 0, flat: 0 }, rush: 0, vip: 0, active: true });
+  const platforms = [...new Set(services.map(s => s.platform))];
+  const [activePlatform, setActivePlatform] = useState(platforms[0] || "");
+
+  const updateService = (id, field, val) => {
+    setServices(prev => prev.map(s => {
+      if (s.id !== id) return s;
+      if (field.startsWith("prices.")) return { ...s, prices: { ...s.prices, [field.split(".")[1]]: parseFloat(val) || 0 } };
+      return { ...s, [field]: val };
+    }));
+  };
+
+  const addService = () => {
+    if (!newSvc.name || !newSvc.platform) return;
+    setServices(prev => [...prev, { ...newSvc, id: uid() }]);
+    setShowNew(false);
+    setNewSvc({ id: uid(), platform: "", name: "", category: "Growth", prices: { per100: 0, per500: 0, per1000: 0, flat: 0 }, rush: 0, vip: 0, active: true });
+  };
+
+  const deleteService = (id) => setServices(prev => prev.filter(s => s.id !== id));
+  const toggleActive = (id) => setServices(prev => prev.map(s => s.id === id ? { ...s, active: !s.active } : s));
+
+  const platformSvcs = services.filter(s => s.platform === activePlatform);
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+        <div>
+          <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Engine</div>
+          <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Services & Pricing</div>
+        </div>
+        <button onClick={() => setShowNew(true)} className="btn-primary" style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 14px" }}>
+          <SvgIcon name="plus" size={15} color="white" />Add
+        </button>
+      </div>
+
+      {/* Platform tabs */}
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 16, paddingBottom: 2 }}>
+        {[...platforms, "+ New Platform"].map(p => (
+          <button key={p} onClick={() => {
+            if (p === "+ New Platform") {
+              const name = prompt("Platform name:");
+              if (name) { setNewSvc(f => ({ ...f, platform: name })); setShowNew(true); }
+            } else setActivePlatform(p);
+          }} style={{ flexShrink: 0, background: activePlatform === p ? `linear-gradient(135deg, ${theme.accent}, ${theme.accent2})` : "rgba(99,102,241,0.06)", color: activePlatform === p ? "white" : "#6b7280", border: "none", borderRadius: 20, padding: "7px 14px", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>{p}</button>
+        ))}
+      </div>
+
+      {showNew && (
+        <div className="card" style={{ padding: "16px", marginBottom: 16 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>New Service</div>
+          <input className="input-field" placeholder="Platform" value={newSvc.platform} onChange={e => setNewSvc(f => ({ ...f, platform: e.target.value }))} style={{ marginBottom: 8 }} />
+          <input className="input-field" placeholder="Service name" value={newSvc.name} onChange={e => setNewSvc(f => ({ ...f, name: e.target.value }))} style={{ marginBottom: 8 }} />
+          <input className="input-field" placeholder="Category" value={newSvc.category} onChange={e => setNewSvc(f => ({ ...f, category: e.target.value }))} style={{ marginBottom: 8 }} />
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+            <input className="input-field" type="number" placeholder="Per 100" value={newSvc.prices.per100 || ""} onChange={e => setNewSvc(f => ({ ...f, prices: { ...f.prices, per100: e.target.value } }))} />
+            <input className="input-field" type="number" placeholder="Per 500" value={newSvc.prices.per500 || ""} onChange={e => setNewSvc(f => ({ ...f, prices: { ...f.prices, per500: e.target.value } }))} />
+            <input className="input-field" type="number" placeholder="Per 1,000" value={newSvc.prices.per1000 || ""} onChange={e => setNewSvc(f => ({ ...f, prices: { ...f.prices, per1000: e.target.value } }))} />
+            <input className="input-field" type="number" placeholder="Rush fee" value={newSvc.rush || ""} onChange={e => setNewSvc(f => ({ ...f, rush: e.target.value }))} />
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={addService} className="btn-primary" style={{ flex: 1 }}>Add Service</button>
+            <button onClick={() => setShowNew(false)} className="btn-ghost" style={{ flex: 1 }}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {platformSvcs.map(s => (
+          <div key={s.id} className="card" style={{ padding: "14px 16px", opacity: s.active ? 1 : 0.6 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: editId === s.id ? 12 : 0 }}>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#1e1b4b" }}>{s.name}</div>
+                <div style={{ fontSize: 11, color: "#9ca3af" }}>{s.category} · Per 1K: {fmt(s.prices.per1000, biz.currency)}</div>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button onClick={() => toggleActive(s.id)} style={{ background: s.active ? "#d1fae5" : "#fee2e2", border: "none", borderRadius: 8, padding: "5px 10px", fontSize: 10, fontWeight: 600, color: s.active ? "#065f46" : "#991b1b", cursor: "pointer" }}>{s.active ? "ON" : "OFF"}</button>
+                <button onClick={() => setEditId(editId === s.id ? null : s.id)} className="btn-ghost" style={{ padding: "6px 10px" }}><SvgIcon name="edit" size={13} color={theme.accent} /></button>
+                <button onClick={() => deleteService(s.id)} className="btn-danger" style={{ padding: "6px 10px" }}><SvgIcon name="trash" size={13} color="#dc2626" /></button>
+              </div>
+            </div>
+            {editId === s.id && (
+              <div style={{ borderTop: "1px solid rgba(99,102,241,0.08)", paddingTop: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  {[["per100", "Per 100"], ["per500", "Per 500"], ["per1000", "Per 1,000"], ["flat", "Flat Price"], ["rush", "Rush Fee (₱)"], ["vip", "VIP Price (₱)"]].map(([field, label]) => (
+                    <div key={field}>
+                      <label style={{ fontSize: 10, color: "#9ca3af", display: "block", marginBottom: 4 }}>{label}</label>
+                      <input className="input-field" type="number" value={field === "rush" || field === "vip" ? s[field] || "" : s.prices[field] || ""} onChange={e => updateService(s.id, field === "rush" || field === "vip" ? field : `prices.${field}`, e.target.value)} style={{ padding: "9px 12px" }} />
+                    </div>
+                  ))}
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <input className="input-field" placeholder="Service name" value={s.name} onChange={e => updateService(s.id, "name", e.target.value)} />
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── RECEIPTS ────────────────────────────────────────────────────────────────
+function Receipts({ orders, biz, theme, viewOrder, setViewOrder }) {
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState(viewOrder || null);
+
+  useEffect(() => { if (viewOrder) setSelected(viewOrder); }, [viewOrder]);
+
+  const filtered = orders.filter(o => !search || o.receiptNo?.includes(search) || o.customerName?.toLowerCase().includes(search.toLowerCase())).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  const downloadReceipt = async (order) => {
+    const el = document.getElementById(`receipt-dl-${order.id}`);
+    if (!el) return;
+    try {
+      // Use html2canvas if available
+      const canvas = await window.html2canvas(el, { scale: 3, useCORS: true, backgroundColor: "#ffffff" });
+      const link = document.createElement("a");
+      link.download = `${order.receiptNo}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    } catch {
+      alert("To download: take a screenshot of the receipt.");
+    }
+  };
+
+  if (selected) {
+    return (
+      <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+        <button onClick={() => { setSelected(null); setViewOrder && setViewOrder(null); }} className="btn-ghost" style={{ marginBottom: 16, display: "flex", alignItems: "center", gap: 6 }}>
+          <SvgIcon name="chevronRight" size={14} color={theme.accent} strokeWidth={2.5} /> All Receipts
+        </button>
+        <div id={`receipt-dl-${selected.id}`}>
+          <ReceiptCard order={selected} biz={biz} theme={theme} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16 }}>
+          <button onClick={() => downloadReceipt(selected)} className="btn-primary" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+            <SvgIcon name="download" size={15} color="white" />Export PNG
+          </button>
+          <button onClick={() => { navigator.share ? navigator.share({ title: selected.receiptNo, text: `Order ${selected.receiptNo} for ${selected.customerName}` }) : alert("Copy the receipt number: " + selected.receiptNo); }} className="btn-ghost" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+            <SvgIcon name="copy" size={15} color={theme.accent} />Share
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Archive</div>
+        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Receipts</div>
+      </div>
+      <div style={{ position: "relative", marginBottom: 16 }}>
+        <input className="input-field" placeholder="Search by receipt no. or name..." value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 36 }} />
+        <div style={{ position: "absolute", top: "50%", left: 12, transform: "translateY(-50%)" }}>
+          <SvgIcon name="search" size={15} color="#9ca3af" />
+        </div>
+      </div>
+      {filtered.length === 0 && <div className="card" style={{ padding: 24, textAlign: "center", color: "#9ca3af", fontSize: 13 }}>No receipts yet</div>}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {filtered.map(o => (
+          <div key={o.id} className="card hover-lift" onClick={() => setSelected(o)} style={{ padding: "14px 16px", cursor: "pointer", display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ width: 40, height: 40, borderRadius: 12, background: `linear-gradient(135deg, ${theme.accent}15, ${theme.accent2}15)`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <SvgIcon name="receipt" size={16} color={theme.accent} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#1e1b4b" }}>{o.receiptNo}</div>
+              <div style={{ fontSize: 11, color: "#9ca3af", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customerName} · {o.platform}</div>
+            </div>
+            <div style={{ textAlign: "right", flexShrink: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: theme.accent }}>{fmt(o.total, biz.currency)}</div>
+              <span className={`tag status-${o.paymentStatus === "paid" ? "completed" : "pending"}`} style={{ fontSize: 9, padding: "2px 7px" }}>{o.paymentStatus}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── THEME SETTINGS ───────────────────────────────────────────────────────────
+function ThemeSettings({ theme, setTheme, biz }) {
+  const presets = [
+    { name: "Lavender", bg: "#faf8ff", accent: "#6366f1", accent2: "#a78bfa" },
+    { name: "Rose", bg: "#fff8f8", accent: "#f43f5e", accent2: "#fb7185" },
+    { name: "Sky", bg: "#f8fbff", accent: "#0ea5e9", accent2: "#38bdf8" },
+    { name: "Emerald", bg: "#f6fff8", accent: "#10b981", accent2: "#34d399" },
+    { name: "Amber", bg: "#fffbf0", accent: "#f59e0b", accent2: "#fbbf24" },
+    { name: "Slate", bg: "#f8f9fa", accent: "#475569", accent2: "#64748b" },
+  ];
+  const fonts = ["DM Sans", "Plus Jakarta Sans", "Outfit", "Cormorant Garamond", "Syne"];
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>Customize</div>
+        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Theme & Branding</div>
+      </div>
+
+      {/* Color Presets */}
+      <div className="card" style={{ padding: "16px", marginBottom: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Color Themes</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+          {presets.map(p => (
+            <button key={p.name} onClick={() => setTheme(t => ({ ...t, bg: p.bg, accent: p.accent, accent2: p.accent2 }))} style={{ background: p.bg, border: `2px solid ${theme.accent === p.accent ? p.accent : "transparent"}`, borderRadius: 12, padding: "12px 8px", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+              <div style={{ width: 28, height: 28, borderRadius: 8, background: `linear-gradient(135deg, ${p.accent}, ${p.accent2})` }} />
+              <span style={{ fontSize: 11, fontWeight: 600, color: "#374151" }}>{p.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Custom Colors */}
+      <div className="card" style={{ padding: "16px", marginBottom: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Custom Colors</div>
+        {[["bg", "Background"], ["card", "Card Background"], ["accent", "Primary Accent"], ["accent2", "Secondary Accent"]].map(([k, l]) => (
+          <div key={k} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <span style={{ fontSize: 13, color: "#374151" }}>{l}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 11, color: "#9ca3af" }}>{theme[k]}</span>
+              <input type="color" value={theme[k]} onChange={e => setTheme(t => ({ ...t, [k]: e.target.value }))} style={{ width: 32, height: 32, border: "none", borderRadius: 8, cursor: "pointer", padding: 2 }} />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Typography */}
+      <div className="card" style={{ padding: "16px", marginBottom: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Typography</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {fonts.map(f => (
+            <button key={f} onClick={() => setTheme(t => ({ ...t, font: f }))} style={{ background: theme.font === f ? `${theme.accent}12` : "rgba(0,0,0,0.03)", border: `1.5px solid ${theme.font === f ? theme.accent + "40" : "transparent"}`, borderRadius: 12, padding: "12px 16px", cursor: "pointer", textAlign: "left", fontFamily: `'${f}', sans-serif`, fontSize: 14, color: "#1e1b4b" }}>
+              {f} {theme.font === f && "✓"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Shape Controls */}
+      <div className="card" style={{ padding: "16px" }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Shape & Depth</div>
+        <label style={{ fontSize: 11, color: "#9ca3af", display: "block", marginBottom: 6 }}>Card Radius</label>
+        <input type="range" min="8" max="32" value={parseInt(theme.radius)} onChange={e => setTheme(t => ({ ...t, radius: `${e.target.value}px` }))} style={{ width: "100%", marginBottom: 14, accentColor: theme.accent }} />
+        <label style={{ fontSize: 11, color: "#9ca3af", display: "block", marginBottom: 6 }}>Backdrop Blur</label>
+        <input type="range" min="4" max="32" value={parseInt(theme.blur)} onChange={e => setTheme(t => ({ ...t, blur: `${e.target.value}px` }))} style={{ width: "100%", accentColor: theme.accent }} />
+      </div>
+    </div>
+  );
+}
+
+// ─── CONFIG ───────────────────────────────────────────────────────────────────
+function Config({ biz, setBiz, theme }) {
+  const [form, setForm] = useState({ ...biz });
+  const save = () => setBiz({ ...form });
+
+  return (
+    <div className="page" style={{ padding: "20px 16px", maxWidth: 520, margin: "0 auto", paddingBottom: 40 }}>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontSize: 11, color: "#a78bfa", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 4 }}>System</div>
+        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: "Syne, sans-serif", color: "#1e1b4b" }}>Business Config</div>
+      </div>
+
+      <div className="card" style={{ padding: "16px", marginBottom: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Business Info</div>
+        {[["name", "Business Name"], ["tagline", "Tagline"], ["currency", "Currency Symbol"], ["owner", "Owner Name"], ["phone", "Phone"], ["email", "Email"]].map(([k, l]) => (
+          <div key={k} style={{ marginBottom: 10 }}>
+            <label style={{ fontSize: 11, color: "#9ca3af", display: "block", marginBottom: 4 }}>{l}</label>
+            <input className="input-field" value={form[k] || ""} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} placeholder={l} />
+          </div>
+        ))}
+        <button onClick={save} className="btn-primary" style={{ width: "100%", marginTop: 8 }}>Save Changes</button>
+      </div>
+
+      <div className="card" style={{ padding: "16px", marginBottom: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>System Info</div>
+        {[["App", "Brent Digital Co. v3.0"], ["Build", "Private Owner Build"], ["Storage", "Local Storage"], ["Access", "Device-Only Private"]].map(([k, v]) => (
+          <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid rgba(99,102,241,0.06)" }}>
+            <span style={{ fontSize: 12, color: "#9ca3af" }}>{k}</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "#374151" }}>{v}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="card" style={{ padding: "16px" }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "#a78bfa", letterSpacing: "1px", textTransform: "uppercase", marginBottom: 12 }}>Data Management</div>
+        <button onClick={() => { if (confirm("Export all data?")) { const data = { orders: JSON.parse(localStorage.getItem("bdc_orders") || "[]"), customers: JSON.parse(localStorage.getItem("bdc_customers") || "[]") }; const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "bdc-backup.json"; a.click(); } }} className="btn-ghost" style={{ width: "100%", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+          <SvgIcon name="download" size={15} color={theme.accent} />Export Backup
+        </button>
+        <button onClick={() => { if (confirm("⚠️ Clear ALL data? This cannot be undone.")) { ["bdc_orders", "bdc_customers"].forEach(k => localStorage.removeItem(k)); window.location.reload(); } }} className="btn-danger" style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+          <SvgIcon name="trash" size={15} color="#dc2626" />Clear All Data
+        </button>
+      </div>
+
+      <div style={{ textAlign: "center", marginTop: 24, fontSize: 10, color: "#d1d5db" }}>
+        Owned by: {biz.owner} · © 2026 {biz.name} · All Rights Reserved<br />
+        Version 3.0 Private Owner Build
+      </div>
+    </div>
+  );
+}
